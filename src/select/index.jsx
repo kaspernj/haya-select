@@ -97,6 +97,7 @@ const MOBILE_OPTIONS_MAX_WIDTH = 768
  * @property {HayaSelectLayout|null} selectContainerLayout
  * @property {HayaSelectLayout|null} endOfSelectLayout
  * @property {number|null} height
+ * @property {number|null} highlightedOptionIndex
  * @property {Array<HayaSelectOption>|undefined} loadedOptions
  * @property {number} loadOptionsAppliedRequestId
  * @property {number} loadOptionsRequestId
@@ -351,6 +352,7 @@ class HayaSelect extends ShapeComponent {
     selectContainerLayout: null,
     endOfSelectLayout: null,
     height: null,
+    highlightedOptionIndex: null,
     loadedOptions: this.defaultLoadedOptions(),
     loadOptionsAppliedRequestId: 0,
     loadOptionsRequestId: 0,
@@ -409,11 +411,26 @@ class HayaSelect extends ShapeComponent {
     }
 
     const windowTarget = Platform.OS == "web" && typeof window != "undefined" ? window : null
+    const documentTarget = Platform.OS == "web" && typeof document != "undefined" ? document : null
 
     useEventListener(Dimensions, "change", this.tt.onDimensionsChange)
     usePressOutside(this.tt.optionsContainerRef, this.tt.onPressOutsideOptions)
     useEventListener(windowTarget, "resize", this.tt.onAnythingResizedDebounced)
     useEventListener(windowTarget, "scroll", this.tt.onAnythingScrolledDebounced)
+
+    // React Native Web's TextInput stops keydown propagation during the bubble
+    // phase at React's root delegation point, so the keyboard navigation
+    // listener has to run in the capture phase to see keys typed into the
+    // search input.
+    useEffect(() => {
+      if (!documentTarget) return
+
+      documentTarget.addEventListener("keydown", this.tt.onDocumentKeyDown, true)
+
+      return () => {
+        documentTarget.removeEventListener("keydown", this.tt.onDocumentKeyDown, true)
+      }
+    }, [documentTarget])
 
     if (this.isDebugEnabled()) this.debugLog("setup", {
       hasControlledValues: "values" in this.props,
@@ -437,6 +454,15 @@ class HayaSelect extends ShapeComponent {
         this.setCurrentFromGivenValues()
       }
     }, [this.props.values])
+
+    // A replaced options list (search, page load, close) invalidates the keyboard highlight
+    useEffect(() => {
+      if (this.s.highlightedOptionIndex != null) this.s.highlightedOptionIndex = null
+    }, [this.s.loadedOptions])
+
+    useEffect(() => {
+      if (this.s.highlightedOptionIndex != null) this.scrollKeyboardHighlightIntoView()
+    }, [this.s.highlightedOptionIndex])
   }
 
   translate(msgID, options) {
@@ -615,7 +641,7 @@ class HayaSelect extends ShapeComponent {
     }
   }
 
-  componentDidUpdate() {
+  componentDidUpdate(prevProps, prevState) {
     const newState = {}
 
     if ("toggled" in this.props) {
@@ -953,10 +979,10 @@ class HayaSelect extends ShapeComponent {
   }
 
   /**
-   * @param {{key: string, loadedOption: HayaSelectOption}}
+   * @param {{index: number, key: string, loadedOption: HayaSelectOption}}
    * @returns {import("react").ReactNode}
    */
-  hayaSelectOption({key, loadedOption}) {
+  hayaSelectOption({index, key, loadedOption}) {
     if (loadedOption.type == "group") {
       return (
         <OptionGroup
@@ -972,6 +998,7 @@ class HayaSelect extends ShapeComponent {
     return (
       <Option
         currentOptionValues={this.getCurrentOptionValues()}
+        highlighted={index === this.s.highlightedOptionIndex}
         icon={this.iconForOption(loadedOption)}
         key={key}
         option={loadedOption}
@@ -1119,6 +1146,114 @@ class HayaSelect extends ShapeComponent {
     } else {
       this.openOptions()
     }
+  }
+
+  /**
+   * Navigates the options with a hardware keyboard while the dropdown is open.
+   * Registered on the document for web, so the keys work without pointer
+   * focus. Keys typed into the pagination input belong to that input.
+   * @param {KeyboardEvent} e Document keydown event.
+   * @returns {void}
+   */
+  onDocumentKeyDown = (e) => {
+    if (!this.s.opened) return
+
+    const target = e?.target
+
+    if (typeof target?.closest == "function" && target.closest("[data-testid='haya-select/pagination-input']")) return
+
+    const key = e?.key
+
+    if (key == "ArrowDown") {
+      e.preventDefault()
+      this.moveKeyboardHighlight(1)
+    } else if (key == "ArrowUp") {
+      e.preventDefault()
+      this.moveKeyboardHighlight(-1)
+    } else if (key == "Enter") {
+      const loadedOption = this.keyboardHighlightedOption()
+
+      if (loadedOption) {
+        e.preventDefault()
+        e.stopPropagation()
+        this.onOptionClicked(e, loadedOption)
+      }
+    } else if (key == "Escape") {
+      e.preventDefault()
+      this.closeOptions()
+    }
+  }
+
+  /**
+   * The option under the keyboard highlight, if any.
+   * @returns {HayaSelectOption|undefined} Highlighted option.
+   */
+  keyboardHighlightedOption() {
+    const index = this.s.highlightedOptionIndex
+
+    if (index == null) return undefined
+
+    return (this.s.loadedOptions || [])[index]
+  }
+
+  /**
+   * Moves the keyboard-highlighted option. Without an existing highlight,
+   * arrow down starts at the first selectable option and arrow up at the
+   * last. The highlight stays clamped at both ends.
+   * @param {number} delta -1 for up, 1 for down.
+   * @returns {void}
+   */
+  moveKeyboardHighlight(delta) {
+    const indices = this.selectableOptionIndices()
+
+    if (indices.length === 0) return
+
+    const currentIndex = this.s.highlightedOptionIndex
+    let nextIndex
+
+    if (currentIndex == null || !indices.includes(currentIndex)) {
+      nextIndex = delta > 0 ? indices[0] : indices[indices.length - 1]
+    } else {
+      const position = indices.indexOf(currentIndex)
+      const nextPosition = Math.min(Math.max(position + delta, 0), indices.length - 1)
+      nextIndex = indices[nextPosition]
+    }
+
+    if (nextIndex !== currentIndex) {
+      this.s.highlightedOptionIndex = nextIndex
+    }
+  }
+
+  /**
+   * Scrolls the keyboard-highlighted option into view inside the options
+   * list. Web only, matching the web-only keyboard navigation.
+   * @returns {void}
+   */
+  scrollKeyboardHighlightIntoView() {
+    if (Platform.OS != "web" || typeof document == "undefined") return
+
+    const id = idForComponent(this)
+    const highlighted = document.querySelector(`[data-testid='haya-select/options-container'][data-id="${id}"] [data-highlighted='true']`)
+
+    highlighted?.scrollIntoView({block: "nearest"})
+  }
+
+  /**
+   * Indices of options the keyboard highlight can land on: real options that
+   * are not disabled. Group headers are skipped.
+   * @returns {Array<number>} Selectable option indices.
+   */
+  selectableOptionIndices() {
+    /** @type {Array<number>} */
+    const indices = []
+
+    for (const [index, loadedOption] of (this.s.loadedOptions || []).entries()) {
+      if (loadedOption.type == "group" || loadedOption.disabled) continue
+
+      indices.push(index)
+    }
+
+    return indices
   }
 
   onSearchTextInputChangedDebounced = debounce(this.tt.loadOptions, 200)
@@ -1292,6 +1427,7 @@ class HayaSelect extends ShapeComponent {
     this.setState(
       {
         height: mobileOptionsSheet ? null : this.s.selectContainerLayout?.height,
+        highlightedOptionIndex: null,
         opened: true,
         optionsPlacement: mobileOptionsSheet ? "sheet" : "below",
         optionsVisibility: mobileOptionsSheet ? "visible" : "hidden",
@@ -1864,8 +2000,9 @@ class HayaSelect extends ShapeComponent {
   optionsListContent({loadedOptions}) {
     return (
       <>
-        {loadedOptions?.map((loadedOption) =>
+        {loadedOptions?.map((loadedOption, index) =>
           this.hayaSelectOption({
+            index,
             key: loadedOption.key || `loaded-option-${loadedOption.value}`,
             loadedOption
           })

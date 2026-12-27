@@ -90,6 +90,18 @@ Multiple selects stay open after option clicks by default so users can pick seve
 />
 ```
 
+## Keyboard navigation
+
+While the dropdown is open on web, hardware keyboard keys navigate the option list:
+
+- Arrow down and arrow up move the highlight to the next and previous selectable option. Disabled options and group headers are skipped. Without an existing highlight, arrow down starts at the first selectable option and arrow up at the last one; the highlight stays clamped at both ends.
+- Enter picks the highlighted option, following the usual `multiple` and `closeOnChange` behavior.
+- Escape closes the dropdown without picking anything.
+
+The keys are handled while the dropdown is open, including while the search input has focus; arrow keys and Enter then navigate instead of editing the search text. The highlighted option is styled like hover, exposed as `data-highlighted` on the option element, and scrolled into view. Keys typed into the pagination input stay with that input.
+
+Keyboard navigation is web-only: it listens for document keydown events in the capture phase, because React Native Web's `TextInput` stops keydown propagation during React's root delegation. Native platforms keep their pointer and touch interactions unchanged.
+
 ## System test helpers
 
 Browser system-test suites can import helpers from the dedicated test-helper entrypoint:

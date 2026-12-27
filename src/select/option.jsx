@@ -11,6 +11,7 @@ const PressableComponent = /** @type {any} */ (Pressable)
  * @typedef {object} OptionProps
  * @property {Array<string|number>} [currentOptionValues]
  * @property {boolean} disabled
+ * @property {boolean} [highlighted] Whether the keyboard highlight sits on this option.
  * @property {string} [icon]
  * @property {(event: import("react").SyntheticEvent, option: Record<string, any>) => void} onOptionClicked
  * @property {Record<string, any>} option
@@ -25,12 +26,14 @@ const PressableComponent = /** @type {any} */ (Pressable)
 /** @augments {ShapeComponent<OptionProps, OptionState>} */
 class Option extends ShapeComponent {
   static defaultProps = {
-    disabled: false
+    disabled: false,
+    highlighted: false
   }
 
   static propTypes = {
     currentOptionValues: PropTypes.array,
     disabled: PropTypes.bool.isRequired,
+    highlighted: PropTypes.bool.isRequired,
     icon: PropTypes.string,
     onOptionClicked: PropTypes.func.isRequired,
     option: PropTypes.object.isRequired,
@@ -46,7 +49,7 @@ class Option extends ShapeComponent {
   }
 
   render() {
-    const {currentOptionValues, option} = this.p
+    const {currentOptionValues, highlighted, option} = this.p
     const {hover} = this.s
     const disabled = Boolean(option.disabled)
     const mobileSheet = this.p.optionsPlacement == "sheet"
@@ -75,20 +78,21 @@ class Option extends ShapeComponent {
         style.backgroundColor = selectedBackgroundColor
       }
 
-      if (hover) {
+      if (hover || highlighted) {
         style.backgroundColor = selected ? selectedHoverBackgroundColor : "steelblue"
       }
 
       return style
-    }, [disabled, hover, mobileSheet, selected, this.props.selectedBackgroundColor, this.props.selectedHoverBackgroundColor])
+    }, [disabled, highlighted, hover, mobileSheet, selected, this.props.selectedBackgroundColor, this.props.selectedHoverBackgroundColor])
 
     return (
       <PressableComponent
         dataSet={this.cache("pressableDataSet", {
           disabled,
+          highlighted,
           selected,
           value: this.props.option.value
-        }, [disabled, selected, this.props.option.value])}
+        }, [disabled, highlighted, selected, this.props.option.value])}
         onPress={this.tt.onPress}
         onPointerOver={this.tt.onPointerOver}
         onPointerOut={this.tt.onPointerOut}
