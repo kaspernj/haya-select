@@ -40,6 +40,7 @@ Haya Select is a published React Native + Web select component. The library uses
 - Use `this.p` for proxied props and `this.s` for state. Declare state keys in the typed state shape and use `this.s.key = value` for ordinary top-level changes; reserve `this.setState(...)` for functional updaters or completion callbacks.
 - Pass and call component methods through `this.tt.methodName` when possible so missing methods fail loudly. Do not switch to direct `this.methodName` calls just to fix binding; follow existing `this.tt` ref usage too.
 - Register shared hooks, event listeners, and effects using the existing `setup()` pattern. Keep animation, layout, and scroll cleanup in the relevant lifecycle paths.
+- React Native Web's `TextInput` calls `stopPropagation()` on every keydown at React's root delegation point, so bubble-phase `document`/`window` keydown listeners never see keys typed into inputs. Global keyboard handling (like the select's keyboard navigation) must listen in the capture phase; `useEventListener` cannot do that, so register capture listeners with an explicit `addEventListener(..., true)` effect inside `setup()`.
 - Controlledness of `values` and `toggled` depends on prop-key presence, not truthiness. Empty controlled arrays/objects are meaningful; do not accidentally fall back to internal/default state.
 - Existing option matching deliberately uses loose equality to match numeric IDs and their string representations. Do not mechanically replace those comparisons with strict equality.
 - Async option callbacks receive search/page context and optional `values` when loading default selections. They can return an array or `{options, totalCount, page, pageSize}`. Preserve request-generation checks so stale responses cannot overwrite newer results.
@@ -75,8 +76,9 @@ Commands below run from the repository root unless noted. Use the checked-in npm
 ## System Tests
 
 - Specs use Velocious and Selenium, not Jest. Use standard `*-spec.js` filenames, never `.browser-spec.js`.
-- `haya-select-render-spec.js` covers selection/rendering/layout/helpers; `haya-select-pagination-spec.js` covers page navigation and pagination scroll placement.
+- `haya-select-render-spec.js` covers selection/rendering/layout/helpers; `haya-select-pagination-spec.js` covers page navigation and pagination scroll placement; `haya-select-keyboard-spec.js` covers arrow/enter/escape navigation.
 - Tests require `SYSTEM_TEST_HOST=dist` or `SYSTEM_TEST_HOST=expo-dev-server` and a working Chrome/ChromeDriver setup. Choose the smallest directly relevant tests; leave full-suite runs to CI.
+- The shared test driver sets a 10-second implicit wait, so every element query for an absent element blocks for 10 seconds. Assertions about absence (a closed select, no current options) must use `executeScript` layout checks instead of `findElements`/helper lookups, or a single test can burn its whole `timeout(...)` budget and fail as a bare timeout.
 - Reuse an already-running Expo server when available. Otherwise this repository's default is dist-backed testing; the custom runner builds the dist automatically.
 
 Example selecting only the pagination spec file:
