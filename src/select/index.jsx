@@ -454,6 +454,15 @@ class HayaSelect extends ShapeComponent {
         this.setCurrentFromGivenValues()
       }
     }, [this.props.values])
+
+    // A replaced options list (search, page load, close) invalidates the keyboard highlight
+    useEffect(() => {
+      if (this.s.highlightedOptionIndex != null) this.s.highlightedOptionIndex = null
+    }, [this.s.loadedOptions])
+
+    useEffect(() => {
+      if (this.s.highlightedOptionIndex != null) this.scrollKeyboardHighlightIntoView()
+    }, [this.s.highlightedOptionIndex])
   }
 
   translate(msgID, options) {
@@ -646,15 +655,6 @@ class HayaSelect extends ShapeComponent {
     if (Object.keys(newState).length > 0) {
       if (this.isDebugEnabled()) this.debugLog("componentDidUpdate", {syncingKeys: Object.keys(newState)})
       this.s.toggled = newState.toggled
-    }
-
-    // A replaced options list (search, page load, close) invalidates the highlight
-    if (prevState.loadedOptions !== this.state.loadedOptions && this.s.highlightedOptionIndex != null) {
-      this.s.highlightedOptionIndex = null
-    }
-
-    if (this.s.highlightedOptionIndex != null && prevState.highlightedOptionIndex !== this.s.highlightedOptionIndex) {
-      this.scrollKeyboardHighlightIntoView()
     }
 
     this.syncOptionsPlacementWithMode()
